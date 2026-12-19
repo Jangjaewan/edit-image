@@ -29,7 +29,7 @@
       <button type="button" class="btn js-dlhtml">.html 다운로드</button>
       <button type="button" class="btn" data-nav="preview">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-        미리보기 · 코드 편집
+        미리보기
       </button>
       <button type="button" class="btn btn-primary js-copy" title="Ctrl + Enter"><span class="lbl">코드 복사</span></button>
     </div>
@@ -54,7 +54,7 @@
           <li><b>1</b>이미지 업로드</li><li class="arrow" aria-hidden="true">→</li>
           <li><b>2</b>조각 수·위치 정하기</li><li class="arrow" aria-hidden="true">→</li>
           <li><b>3</b>링크 영역 드래그</li><li class="arrow" aria-hidden="true">→</li>
-          <li><b>4</b>미리보기·코드 수정</li><li class="arrow" aria-hidden="true">→</li>
+          <li><b>4</b>코드 수정·미리보기</li><li class="arrow" aria-hidden="true">→</li>
           <li><b>5</b>코드 복사</li>
         </ol>
 
@@ -155,7 +155,7 @@
             <h3 class="sec-title">코드 옵션</h3>
             <label class="opt">
               <input type="checkbox" id="optNoTable">
-              <span><b>table 사용 안 함</b><span class="hint">table 없이 이미지와 map만 출력해요.</span></span>
+              <span><b>table 사용 안 함</b><span class="hint">table과 크기·스타일 속성 없이 이미지와 map만 출력해요. 홈페이지 게시판용</span></span>
             </label>
             <label class="opt">
               <input type="checkbox" id="optFooter">
@@ -185,17 +185,21 @@
         <div class="code-wrap" id="panelCode" role="tabpanel" aria-labelledby="tabCode" hidden>
           <div class="code-head">
             <span id="codeName">mail.html</span>
-            <button type="button" class="btn js-copy"><span class="lbl">복사</span></button>
+            <span class="code-head-actions">
+              <button type="button" class="btn" id="btnCodeEdit" aria-pressed="false">편집</button>
+              <button type="button" class="btn js-copy"><span class="lbl">복사</span></button>
+            </span>
           </div>
-          <div class="code-note is-edited editor-note" id="editorCodeNote" hidden>
-            <span id="editorCodeNoteText"></span>
+          <div class="code-note editor-note" id="codeNote" hidden>
+            <span id="codeNoteText"></span>
             <span class="note-actions">
-              <button type="button" class="ck-fix js-open-code">코드 편집 열기</button>
-              <button type="button" class="ck-fix js-revert">생성 코드로 되돌리기</button>
+              <button type="button" class="ck-fix js-revert" id="btnRevert" hidden>생성 코드로 되돌리기</button>
             </span>
           </div>
           <pre class="code" id="codeView" tabindex="0"></pre>
-          <p class="code-foot">코드를 고치려면 <button type="button" class="ck-fix js-open-code">미리보기 · 코드 편집</button>으로 가세요.</p>
+          <label for="codeEdit" class="sr-only">HTML 코드</label>
+          <textarea id="codeEdit" class="code-edit" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" hidden></textarea>
+          <p class="code-foot" id="codeFoot"></p>
         </div>
       </aside>
     </div>
@@ -223,14 +227,13 @@
         <p class="pv-note">메일 화면을 흉내 낸 미리보기예요. 링크를 눌러 연결 주소를 확인할 수 있어요. 발송 전에는 실제 테스트 메일로 확인하세요.</p>
       </div>
 
-      <aside class="pv-side" id="pvSide" aria-label="점검과 코드 편집">
+      <aside class="pv-side" id="pvSide" aria-label="점검">
         <div class="resizer" id="pvResizer" role="separator" aria-orientation="vertical" aria-label="패널 너비 조절 (끌거나 방향키, 더블클릭하면 기본값)" title="끌어서 너비 조절 · 더블클릭하면 기본값" tabindex="0"></div>
-        <div class="tabs pv-tabs" role="tablist">
-          <button type="button" class="tab" role="tab" id="pvTabCheck" aria-selected="true" aria-controls="pvPanelCheck">점검</button>
-          <button type="button" class="tab" role="tab" id="pvTabCode" aria-selected="false" aria-controls="pvPanelCode">코드 편집</button>
-        </div>
 
-        <div class="pv-panel" id="pvPanelCheck" role="tabpanel" aria-labelledby="pvTabCheck">
+        <div class="pv-panel" id="pvPanelCheck">
+          <div class="code-note is-edited" id="pvCodeNote" hidden>
+            직접 수정한 코드로 보고 있어요. 코드는 편집 화면의 코드 탭에서 고칠 수 있어요.
+          </div>
           <div class="pv-group">
             <h2 class="sec-title">자동 점검 <span class="mono" id="checkScore"></span></h2>
             <ul class="checks" id="autoChecks"></ul>
@@ -242,16 +245,6 @@
               <label><input type="checkbox" data-manual="daum"> 다음 메일(PC)에서 이미지와 링크 확인</label>
               <label><input type="checkbox" data-manual="gmail"> Gmail(PC)에서 이미지와 링크 확인</label>
             </div>
-          </div>
-        </div>
-
-        <div class="pv-panel pv-code" id="pvPanelCode" role="tabpanel" aria-labelledby="pvTabCode" hidden>
-          <p class="code-note" id="codeNote"></p>
-          <label for="codeEdit" class="sr-only">HTML 코드</label>
-          <textarea id="codeEdit" class="code-edit" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
-          <div class="code-tools">
-            <span class="hint">Tab 들여쓰기 · Ctrl+Enter 복사</span>
-            <button type="button" class="btn btn-sm js-revert" id="btnRevert" hidden>생성 코드로 되돌리기</button>
           </div>
         </div>
 

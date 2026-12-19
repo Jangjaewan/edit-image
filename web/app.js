@@ -65,10 +65,12 @@
     noTable: false, footer: false,
     selected: null, tool: 'rect', zoom: 0.4, nextId: 1,
     bannerDismissed: false,
-    client: 'naver', showAreas: true, pvTab: 'check',
+    client: 'naver', showAreas: true,
     manual: { naver: false, daum: false, gmail: false },
-    // 미리보기에서 직접 고친 코드. null이면 자동 생성 코드를 쓴다.
+    // 코드 탭에서 직접 고친 코드. null이면 자동 생성 코드를 쓴다.
     codeOverride: null,
+    // 코드 탭이 편집 모드인지 (false면 읽기 전용 보기)
+    codeEditing: false,
     overrideFrom: '',
   };
   let drag = null;
@@ -157,6 +159,7 @@
     state.bannerDismissed = false;
     state.codeOverride = null;
     state.overrideFrom = '';
+    state.codeEditing = false;
     state.manual = { naver: false, daum: false, gmail: false };
     $$('[data-manual]').forEach((cb) => { cb.checked = false; });
 
@@ -213,6 +216,7 @@
   }
 
   function route() {
+    flushCodeEdit();
     let v = location.hash.replace('#', '') || 'home';
     if (!['home', 'editor', 'preview'].includes(v)) v = 'home';
     if (v !== 'home' && !state.source) v = 'home';
@@ -897,7 +901,7 @@
   }
 
   // 옵션
-  // - noTable: 이미지와 <map>만 차례로 출력 (img는 display:block이라 세로로 쌓인다)
+  // - noTable: 이미지와 <map>만 차례로 출력. img에는 src·alt·usemap만 넣는다 (홈페이지 게시판 CSS가 너비·display를 정함)
   // - footer : 공통 하단 행을 마지막에 붙인다. noTable이면 하단 행만 별도 table로 감싼다.
   function codeLines(srcs) {
     const L = [];
@@ -915,7 +919,13 @@
         L.push({ t: '  <tr>' });
         L.push({ t: '    <td style="padding:0;margin:0;line-height:0;font-size:0;">' });
       }
-      L.push({ t: `${ind}<img src="${escAttr(srcs[i])}" width="${W}" height="${sliceH(i)}" alt="${escAttr(state.sliceAlts[i] || '')}" border="0" style="display:block;border:0;"${areas.length ? ` usemap="#${map}"` : ''}>` });
+      const src = escAttr(srcs[i]);
+      const alt = escAttr(state.sliceAlts[i] || '');
+      const usemap = areas.length ? ` usemap="#${map}"` : '';
+      // table 미사용(홈페이지 게시판용)은 크기·표시 방식을 게시판 CSS가 정하므로 src·alt·usemap만 둔다
+      L.push({ t: useTable
+        ? `${ind}<img src="${src}" width="${W}" height="${sliceH(i)}" alt="${alt}" border="0" style="display:block;border:0;"${usemap}>`
+        : `${ind}<img src="${src}" alt="${alt}"${usemap}>` });
       if (areas.length) {
         L.push({ t: `${ind}<map name="${map}">` });
         areas.forEach((a) => {
@@ -945,19 +955,29 @@
   const currentCode = () => (state.codeOverride !== null ? state.codeOverride : codeText());
   const overrideStale = () => state.codeOverride !== null && codeText() !== state.overrideFrom;
 
+  // 코드 탭: 평소에는 읽기 전용 보기(선택한 링크 줄 강조), 편집 모드에서는 textarea로 직접 고친다
   function renderCode() {
     if ($('#panelCode').hidden || state.view !== 'editor') return;
+    renderCodeNote();
+    const editing = state.codeEditing;
     const pre = $('#codeView');
-    const note = $('#editorCodeNote');
+    const edit = $('#codeEdit');
+    const btn = $('#btnCodeEdit');
+    pre.hidden = editing;
+    edit.hidden = !editing;
+    btn.textContent = editing ? '완료' : '편집';
+    btn.setAttribute('aria-pressed', String(editing));
+    $('#codeFoot').textContent = editing
+      ? 'Tab 들여쓰기 · Ctrl+Enter 복사 · 고친 코드는 복사·다운로드·미리보기에 쓰여요'
+      : '편집을 누르면 이 자리에서 코드를 직접 고칠 수 있어요.';
+    if (editing) {
+      if (document.activeElement !== edit) edit.value = currentCode();
+      return;
+    }
     if (state.codeOverride !== null) {
-      note.hidden = false;
-      $('#editorCodeNoteText').textContent = overrideStale()
-        ? '직접 수정한 코드를 쓰고 있어요. 이후 편집 화면에서 바꾼 내용은 반영되지 않았어요.'
-        : '직접 수정한 코드를 쓰고 있어요. 복사하면 수정한 코드가 복사돼요.';
       pre.innerHTML = state.codeOverride.split('\n').map((t) => `<span class="cl">${escHtml(t)}</span>`).join('');
       return;
     }
-    note.hidden = true;
     pre.innerHTML = codeLines(publishedSrcs()).map((l) =>
       `<span class="cl${l.id != null && l.id === state.selected ? ' is-hl' : ''}">${escHtml(l.t)}</span>`
     ).join('');
@@ -977,18 +997,63 @@
     if (code) renderCode();
   }
 
+  function renderCodeNote() {
+    const note = $('#codeNote');
+    const text = $('#codeNoteText');
+    const edited = state.codeOverride !== null;
+    $('#btnRevert').hidden = !edited;
+    if (!edited) {
+      note.hidden = !state.codeEditing;
+      note.className = 'code-note editor-note';
+      text.textContent = '자동으로 만든 코드예요. 여기서 고치면 그 뒤로는 속성 탭에서 바꾼 내용이 코드에 반영되지 않아요.';
+      return;
+    }
+    note.hidden = false;
+    if (overrideStale()) {
+      note.className = 'code-note editor-note is-warn';
+      text.textContent = '속성이나 링크 영역에서 바꾼 내용이 이 코드에는 반영되지 않았어요. 반영하려면 생성 코드로 되돌리세요.';
+    } else {
+      note.className = 'code-note editor-note is-edited';
+      text.textContent = '직접 수정한 코드를 쓰고 있어요. 복사와 .html 다운로드에 이 코드가 쓰여요.';
+    }
+  }
+
+  function setCodeEditing(on) {
+    if (!on) flushCodeEdit();
+    state.codeEditing = on;
+    renderCode();
+    if (on) $('#codeEdit').focus();
+  }
+
+  function onCodeEdit() {
+    editTimer = 0;
+    const v = $('#codeEdit').value;
+    const generated = codeText();
+    if (v === generated) {
+      state.codeOverride = null;
+      state.overrideFrom = '';
+    } else {
+      if (state.codeOverride === null) state.overrideFrom = generated;
+      state.codeOverride = v;
+    }
+    renderCodeNote();
+    renderStatus();
+    renderActions();
+  }
+
+  // 입력 후 반영 대기 중인 수정이 있으면 바로 반영한다 (화면 전환·복사 직전)
+  function flushCodeEdit() {
+    if (!editTimer) return;
+    clearTimeout(editTimer);
+    onCodeEdit();
+  }
+
   function revertCode() {
     state.codeOverride = null;
     state.overrideFrom = '';
-    if (state.view === 'preview') {
-      $('#codeEdit').value = codeText();
-      renderMail();
-      renderChecks();
-      renderCodeNote();
-    } else {
-      renderCode();
-      renderStatus();
-    }
+    $('#codeEdit').value = codeText();
+    renderCode();
+    renderStatus();
     renderActions();
     toast('자동 생성 코드로 되돌렸어요');
   }
@@ -1018,6 +1083,7 @@
   }
 
   function copyCode() {
+    flushCodeEdit();
     if (blockExport()) return;
     const text = currentCode();
     const done = () => {
@@ -1042,13 +1108,13 @@
       try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
       ta.remove();
       if (ok) { done(); return; }
-      if (state.view === 'preview') {
-        setPvTab('code');
+      if (state.view !== 'editor') go('editor');
+      setTab('code');
+      if (state.codeEditing) {
         const edit = $('#codeEdit');
         edit.focus();
         edit.select();
       } else {
-        setTab('code');
         const sel = window.getSelection();
         const r = document.createRange();
         r.selectNodeContents($('#codeView'));
@@ -1112,18 +1178,16 @@
     }
   }
 
-  /* ---------- 미리보기 / 코드 편집 ---------- */
+  /* ---------- 미리보기 ---------- */
   function renderPreview() {
     previewSrcs = slices().map((i) => sliceCanvas(i).toDataURL(mime(), 0.92));
-    const edit = $('#codeEdit');
-    if (document.activeElement !== edit) edit.value = currentCode();
     $('#mcSubject').textContent = state.name.replace(/\.[^.]+$/, '');
+    $('#pvCodeNote').hidden = state.codeOverride === null;
     renderMail();
     renderClient();
     renderChecks();
     renderManual();
-    renderCodeNote();
-    setPvTab(state.pvTab);
+    requestAnimationFrame(drawPreviewAreas);
     $('#mailBody').scrollTop = 0;
   }
 
@@ -1147,6 +1211,8 @@
       if (previewSrcs[i]) html = html.split(escAttr(src)).join(previewSrcs[i]);
     });
     const body = $('#mailBody');
+    // table 미사용(게시판용)은 게시판처럼 화면 폭에 맞춰 줄여서 보여준다
+    $('#mailClient').classList.toggle('is-fluid', state.noTable);
     body.innerHTML = `<div class="mb-inner" id="mbInner">${sanitize(html)}<div class="pv-layer" id="pvLayer"></div></div>`;
     const imgs = $$('img', body);
     Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve())))
@@ -1163,6 +1229,7 @@
     if (!inner || !layer) return;
     layer.hidden = !state.showAreas;
     const ir = inner.getBoundingClientRect();
+    const fluid = $('#mailClient').classList.contains('is-fluid');
     let n = 0;
     let html = '';
     $$('img[usemap]', inner).forEach((im) => {
@@ -1170,11 +1237,21 @@
       const map = $$('map', inner).find((m) => m.getAttribute('name') === name);
       if (!map) return;
       const r = im.getBoundingClientRect();
+      // 게시판용(fluid)은 이미지가 줄어든 비율만큼 좌표도 줄인다 (게시판의 반응형 이미지맵 플러그인과 같은 동작).
+      // 미리보기 DOM의 coords만 바꾸고, 원래 좌표는 data-coords에 보관해 다시 그릴 때 기준으로 쓴다.
+      const ratio = fluid && im.naturalWidth ? r.width / im.naturalWidth : 1;
       $$('area', map).forEach((ar) => {
-        const c = (ar.getAttribute('coords') || '').split(',').map(Number);
+        if (ar.dataset.coords == null) ar.dataset.coords = ar.getAttribute('coords') || '';
+        let c = ar.dataset.coords.split(',').map(Number);
         const idx = n++;
         ar.dataset.idx = idx;
         if (c.length < 4 || c.some(Number.isNaN)) return;
+        if (ratio !== 1) {
+          c = c.map((v) => Math.round(v * ratio));
+          ar.setAttribute('coords', c.join(','));
+        } else {
+          ar.setAttribute('coords', ar.dataset.coords);
+        }
         const bad = !areaHrefOk(ar) || !areaAltOk(ar);
         html += `<div class="pv-ov${bad ? ' is-bad' : ''}" data-ov="${idx}" style="left:${r.left - ir.left + c[0]}px;top:${r.top - ir.top + c[1]}px;width:${c[2] - c[0]}px;height:${c[3] - c[1]}px"><span>${idx + 1}</span></div>`;
       });
@@ -1191,8 +1268,9 @@
   function renderChecks() {
     const doc = new DOMParser().parseFromString(`<body>${currentCode()}</body>`, 'text/html');
     const areas = $$('area', doc);
-    // 메일 본문 조각 이미지만 점검한다 (공통 하단의 로고처럼 width·usemap이 없는 이미지는 제외)
-    const imgs = $$('img', doc).filter((im) => im.hasAttribute('width') || im.hasAttribute('usemap'));
+    // 메일 본문 조각 이미지만 점검한다. 공통 하단의 로고처럼 <a>로 감싼 이미지는 제외
+    // (게시판용 코드는 width가 없으므로 width·usemap만으로는 조각 이미지를 가릴 수 없다)
+    const imgs = $$('img', doc).filter((im) => im.hasAttribute('width') || im.hasAttribute('usemap') || !im.closest('a'));
     const mapNames = new Set($$('map', doc).map((m) => m.getAttribute('name')));
     const noHref = areas.filter((a) => !areaHrefOk(a)).length;
     const noAlt = areas.filter((a) => !areaAltOk(a)).length;
@@ -1210,61 +1288,20 @@
       { ok: noTarget === 0, text: noTarget ? `새 창으로 열리지 않는 링크가 ${noTarget}개 있어요 (target="_blank")` : '모든 링크가 새 창으로 열려요', fix: 'code' },
       { ok: brokenMap === 0, text: brokenMap ? `연결된 <map>을 찾지 못한 이미지가 ${brokenMap}장 있어요 (usemap)` : '이미지와 링크 영역이 제대로 연결됐어요', fix: 'code' },
       { ok: relSrc === 0 && imgs.length > 0, text: relSrc ? `http(s)://로 시작하지 않는 이미지 주소가 ${relSrc}개 있어요` : `이미지 주소: ${normBase() || '-'}`, fix: edited ? 'code' : 'base' },
-      { ok: wrongW === 0, text: wrongW ? `폭이 750px이 아닌 이미지가 ${wrongW}장 있어요` : '이미지 폭이 모두 750px이에요', fix: edited ? 'code' : 'resize' },
-      { ok: gapRisk === 0, text: gapRisk ? `틈이 생길 수 있는 이미지가 ${gapRisk}장 있어요 (alt, display:block)` : '이미지 사이 틈을 막는 스타일이 들어 있어요', fix: 'code' },
+      // 게시판용(table 미사용)은 너비·display를 게시판 CSS가 정하므로 아래 두 항목은 점검하지 않는다
+      ...(state.noTable ? [] : [
+        { ok: wrongW === 0, text: wrongW ? `폭이 750px이 아닌 이미지가 ${wrongW}장 있어요` : '이미지 폭이 모두 750px이에요', fix: edited ? 'code' : 'resize' },
+        { ok: gapRisk === 0, text: gapRisk ? `틈이 생길 수 있는 이미지가 ${gapRisk}장 있어요 (alt, display:block)` : '이미지 사이 틈을 막는 스타일이 들어 있어요', fix: 'code' },
+      ]),
     ];
     const pass = items.filter((x) => x.ok).length;
     $('#checkScore').textContent = `${pass}/${items.length}`;
-    $('#pvTabCheck').textContent = pass === items.length ? '점검' : `점검 · ${items.length - pass}`;
     $('#autoChecks').innerHTML = items.map((x) =>
       `<li class="check ${x.ok ? 'is-ok' : 'is-fail'}">
         <span class="ck-ico" aria-hidden="true">${x.ok ? '✓' : '!'}</span>
         <span class="ck-text"><span class="sr-only">${x.ok ? '통과: ' : '확인 필요: '}</span>${escHtml(x.text)}${!x.ok && x.fix ? ` <button type="button" class="ck-fix" data-fix="${x.fix}">고치러 가기</button>` : ''}</span>
       </li>`
     ).join('');
-  }
-
-  function renderCodeNote() {
-    const note = $('#codeNote');
-    const edited = state.codeOverride !== null;
-    $('#btnRevert').hidden = !edited;
-    if (!edited) {
-      note.className = 'code-note';
-      note.textContent = '편집 화면에서 만든 코드예요. 여기서 고치면 미리보기와 점검에 바로 반영돼요.';
-    } else if (overrideStale()) {
-      note.className = 'code-note is-warn';
-      note.textContent = '편집 화면에서 바꾼 내용이 이 코드에는 반영되지 않았어요. 반영하려면 생성 코드로 되돌리세요.';
-    } else {
-      note.className = 'code-note is-edited';
-      note.textContent = '직접 수정한 코드예요. 복사와 .html 다운로드에 이 코드가 쓰여요.';
-    }
-  }
-
-  function setPvTab(name) {
-    state.pvTab = name;
-    const code = name === 'code';
-    $('#pvTabCheck').setAttribute('aria-selected', String(!code));
-    $('#pvTabCode').setAttribute('aria-selected', String(code));
-    $('#pvPanelCheck').hidden = code;
-    $('#pvPanelCode').hidden = !code;
-    $('#pvSide').classList.toggle('is-code', code);
-    requestAnimationFrame(drawPreviewAreas);
-  }
-
-  function onCodeEdit() {
-    const v = $('#codeEdit').value;
-    const generated = codeText();
-    if (v === generated) {
-      state.codeOverride = null;
-      state.overrideFrom = '';
-    } else {
-      if (state.codeOverride === null) state.overrideFrom = generated;
-      state.codeOverride = v;
-    }
-    renderMail();
-    renderChecks();
-    renderCodeNote();
-    renderActions();
   }
 
   function renderManual() {
@@ -1274,8 +1311,9 @@
 
   function fixFrom(kind) {
     if (kind === 'code') {
-      setPvTab('code');
-      $('#codeEdit').focus();
+      go('editor');
+      setTab('code');
+      setCodeEditing(true);
       return;
     }
     if (kind === 'invalid') { blockExport(); return; }
@@ -1356,7 +1394,6 @@
       if (e.target.closest('.js-copy')) { copyCode(); return; }
       if (e.target.closest('.js-dlhtml')) { downloadHtml(); return; }
       if (e.target.closest('.js-revert')) { revertCode(); return; }
-      if (e.target.closest('.js-open-code')) { go('preview'); setPvTab('code'); }
     });
     $('#btnDlImages').addEventListener('click', downloadImages);
 
@@ -1516,9 +1553,8 @@
       renderCode();
     });
 
-    // 미리보기 / 코드 편집
-    $('#pvTabCheck').addEventListener('click', () => setPvTab('check'));
-    $('#pvTabCode').addEventListener('click', () => setPvTab('code'));
+    // 코드 탭 편집
+    $('#btnCodeEdit').addEventListener('click', () => setCodeEditing(!state.codeEditing));
     const edit = $('#codeEdit');
     edit.addEventListener('input', () => {
       clearTimeout(editTimer);
